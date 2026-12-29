@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Packs this folder together with the game's installer into dist/, for playing on
+# another computer of yours: ./make-zip TumbleBugsSetup.exe
+set -euo pipefail
+
+setup="5ff4931182c8a3c44c417dd2846b0990f8acfe6cd4d96ad154cdb4e6d89cc1ae"
+
+[ "$#" -eq 1 ] || { echo "Usage: ./make-zip TumbleBugsSetup.exe" >&2; exit 2; }
+# Only the original installer, unchanged; nothing else ends up in there by accident.
+if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$setup" ]; then
+  echo "make-zip: $1 is not the game's original installer" >&2
+  exit 1
+fi
+
+here="$(cd "$(dirname "$0")" && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+folder="$work/tumblebugs"
+mkdir -p "$folder/nix" "$here/dist"
+cp "$1" "$folder/TumbleBugsSetup.exe"
+chmod 644 "$folder/TumbleBugsSetup.exe"
+
+cd "$here"
+cp README.md LICENSE tumblebugs icon.png package.nix flake.nix flake.lock make-zip "$folder/"
+cp nix/module.nix "$folder/nix/"
+rm -f dist/tumblebugs.zip
+(cd "$work" && zip -qr9 "$here/dist/tumblebugs.zip" tumblebugs)
+echo "dist/tumblebugs.zip"

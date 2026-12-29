@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Sets up and starts "Tumblebugs" (Wildfire Studios, 2005) with Wine.
+# https://github.com/KaleniG/tumblebugs
+#
+# Nothing here changes the game. It is installed by its own, original installer into
+# a Wine folder of its own. The README explains what is set up around it, and why.
+set -euo pipefail
+
+# ── where things are (all can be set from outside) ──────────────────────────
+data="${TUMBLEBUGS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/tumblebugs}"
+export WINEPREFIX="${TUMBLEBUGS_PREFIX:-$data/wine}"
+here="$(cd "$(dirname "$0")" && pwd)"
+me="$0"
+if [ -n "${TUMBLEBUGS_PACKAGED:-}" ]; then me="tumblebugs"; fi
+c="$WINEPREFIX/drive_c"
+
+setup_name="TumbleBugsSetup.exe"
+setup_sha256="5ff4931182c8a3c44c417dd2846b0990f8acfe6cd4d96ad154cdb4e6d89cc1ae"
+
+WINE="${WINE:-wine}"
+WINESERVER="${WINESERVER:-wineserver}"
+export WINE WINESERVER
+export WINEDEBUG="${WINEDEBUG:--all}"
+# No questions about Mono and Gecko, which the game doesn't use, and no menu entries
+# made by Wine.
+export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
+
+usage() {
+  cat <<'USAGE'
+Usage: tumblebugs [command]
+
+  play               start the game (default)
+  install [FILE]     set everything up; FILE is TumbleBugsSetup.exe
+  menu               add the game to your app menu (not needed on NixOS)
+  status             show what is installed where
+  remove             delete the game, its progress and everything made here
+
+Without FILE, the installer is looked for next to this script, in the current
+folder and in your Downloads.
+USAGE
+}
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+
+die() {
+  echo "tumblebugs: $*" >&2
+  # Started from the app menu, nobody would see that.
+  if [ ! -t 2 ] && command -v notify-send >/dev/null; then
+    notify-send --app-name="Tumblebugs" --icon=tumblebugs "Tumblebugs" "$*" 2>/dev/null || true
+  fi
+  exit 1
+}
+
+need() {
+  local missing=() tool
+  for tool in "$@"; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+  [ "${#missing[@]}" -eq 0 ] || die "please install: ${missing[*]}"
+}
+
+sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+
+find_setup() { # [PATH GIVEN BY THE USER]
+  local f
+  if [ -n "${1:-}" ]; then
+    [ -f "$1" ] || die "no such file: $1"
+    printf '%s\n' "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+    return
+  fi
+  for f in "$here/$setup_name" "$PWD/$setup_name" "$HOME/Downloads/$setup_name"; do
+    if [ -f "$f" ]; then printf '%s\n' "$f"; return; fi
+  done
+  die "$setup_name not found. Run: $me install /path/to/$setup_name"
+}
+
+# Where 32-bit programs and libraries live depends on the kind of Wine folder.
+game_dir() {
+  if [ -d "$c/Program Files (x86)" ]; then echo "$c/Program Files (x86)/Tumble Bugs"; else echo "$c/Program Files/Tumble Bugs"; fi
+}
+system32() {
+  if [ -d "$c/windows/syswow64" ]; then echo "$c/windows/syswow64"; else echo "$c/windows/system32"; fi
+}
+
+make_prefix() {
+  [ ! -f "$WINEPREFIX/system.reg" ] || return 0
+  local link
+  say "Creating a Wine folder: $WINEPREFIX"
+  mkdir -p "$WINEPREFIX"
+  "$WINE" wineboot --init >/dev/null 2>&1 || true
+  "$WINESERVER" -w
+  if [ ! -f "$WINEPREFIX/system.reg" ] || [ ! -f "$(system32)/ddraw.dll" ]; then
+    die "Wine could not create its folder. Is a Wine with 32-bit support installed?"
+  fi
+  # Wine links the user's Desktop, Documents, ... into its folder; keep them apart.
+  for link in "$c"/users/*/*; do
+    if [ -L "$link" ]; then rm "$link"; mkdir "$link"; fi
+  done
+}
+
+# The game starts in 800 x 600 with 16-bit color. These are its own settings, under
+# Options; the game adds everything else to the file itself.
+sharper_picture() {
+  local appdata
+  for appdata in "$c"/users/*/AppData/Roaming; do
+    [ -d "$appdata" ] || continue
+    case "$appdata" in */Public/*) continue ;; esac
+    [ ! -e "$appdata/Wildfire/TBConfig.xml" ] || continue
+    mkdir -p "$appdata/Wildfire"
+    cat > "$appdata/Wildfire/TBConfig.xml" <<'XML'
+<tbconfig>
+ <video>
+  <renderer value="dx7"/>
+  <fullscreen value="1"/>
+  <vsync value="1"/>
+  <width value="1024"/>
+  <height value="768"/>
+  <bpp value="32"/>
+ </video>
+</tbconfig>
+XML
+  done
+}
+
+# Full screen: Wine enlarges the picture itself (Wine 10 and newer).
+fill_the_screen() {
+  if ! grep -qF '"EmulateModeset"="Y"' "$WINEPREFIX/user.reg" 2>/dev/null; then
+    "$WINE" reg add 'HKCU\Software\Wine\X11 Driver' /v EmulateModeset /d Y /f >/dev/null 2>&1 || true
+  fi
+}
+
+cmd_install() {
+  need "$WINE" "$WINESERVER"
+  local setup
+  setup="$(find_setup "${1:-}")"
+  [ "$(sha256 "$setup")" = "$setup_sha256" ] ||
+    echo "Note: $(basename "$setup") is not the version this was made for; trying it anyway." >&2
+  make_prefix
+  if [ ! -f "$(game_dir)/Tumblebugs.exe" ]; then
+    say "Installing the game"
+    "$WINE" "$setup" /verysilent >/dev/null 2>&1 || true
+    "$WINESERVER" -w
+  fi
+  [ -f "$(game_dir)/Tumblebugs.exe" ] || die "the game was not installed"
+  sharper_picture
+  fill_the_screen
+  say "Done. Start it with: $me"
+  if [ -z "${TUMBLEBUGS_PACKAGED:-}" ]; then echo "To add it to your app menu: $me menu"; fi
+}
+
+cmd_play() {
+  need "$WINE"
+  [ -f "$(game_dir)/Tumblebugs.exe" ] || die "The game is not installed yet. In a terminal, run: $me install /path/to/$setup_name"
+  fill_the_screen
+  cd "$(game_dir)"
+  exec "$WINE" Tumblebugs.exe
+}
+
+cmd_menu() {
+  [ -z "${TUMBLEBUGS_PACKAGED:-}" ] || die "the package already added it to the app menu"
+  local share="${XDG_DATA_HOME:-$HOME/.local/share}"
+  [ -f "$here/icon.png" ] || die "icon.png should be next to this script"
+  mkdir -p "$share/applications" "$share/icons/hicolor/256x256/apps" "$data"
+  # A copy, so that the menu entry keeps working when the download is deleted.
+  if [ "$here" != "$(cd "$data" && pwd)" ]; then cp "$here/tumblebugs" "$here/icon.png" "$data/"; fi
+  cp "$here/icon.png" "$share/icons/hicolor/256x256/apps/tumblebugs.png"
+  cat > "$share/applications/tumblebugs.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Tumblebugs
+Comment=Match and free the captured bugs, from 2005
+Exec="$data/tumblebugs"
+Icon=tumblebugs
+Categories=Game;
+StartupWMClass=tumblebugs.rwg
+ENTRY
+  if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$share/applications" || true; fi
+  say "Added to your app menu."
+}
+
+cmd_status() {
+  echo "Wine folder : $WINEPREFIX$([ -d "$c" ] || echo '  (not there yet)')"
+  echo "Wine        : $("$WINE" --version 2>/dev/null || echo 'not installed')"
+  echo "Game        : $([ -f "$(game_dir)/Tumblebugs.exe" ] && game_dir || echo 'not installed')"
+}
+
+cmd_remove() {
+  local answer share="${XDG_DATA_HOME:-$HOME/.local/share}"
+  [ -f "$WINEPREFIX/system.reg" ] || die "there is no Wine folder at $WINEPREFIX"
+  echo "This deletes $WINEPREFIX, with the game, your progress and your settings."
+  printf 'Type yes to go on: '
+  read -r answer
+  [ "$answer" = yes ] || die "nothing was deleted"
+  "$WINESERVER" -k 2>/dev/null || true
+  "$WINESERVER" -w 2>/dev/null || true
+  rm -rf "${WINEPREFIX:?}"
+  if [ -z "${TUMBLEBUGS_PACKAGED:-}" ]; then
+    rm -f "$share/applications/tumblebugs.desktop" "$share/icons/hicolor/256x256/apps/tumblebugs.png" \
+      "$data/tumblebugs" "$data/icon.png"
+  fi
+  rmdir "$data" 2>/dev/null || true
+  echo "Deleted."
+}
+
+case "${1:-play}" in
+  play) cmd_play ;;
+  install) cmd_install "${2:-}" ;;
+  menu) cmd_menu ;;
+  status) cmd_status ;;
+  remove) cmd_remove ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac
