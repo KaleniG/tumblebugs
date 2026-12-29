@@ -22,7 +22,7 @@ Home Manager, an app menu entry and an icon. The game's own files are not change
 ## What you need
 
 The game's original installer. It is not in the git repository; the zip version of this
-folder has it next to this README.
+project has it in the folder `Game`.
 
 | File | What it is | SHA-256 |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ sudo apt install wine wine32:i386
 Then, in the folder with this README:
 
 ```sh
-./tumblebugs install TumbleBugsSetup.exe
+./tumblebugs install    # with the installer behind it, if it is not in Game or Downloads
 ./tumblebugs menu    # adds it to your app menu
 ./tumblebugs         # starts it
 ```
@@ -229,5 +229,5 @@ and 11.23 on Arch.
 - **The installer** comes without any license that allows passing it on, and the game is
   still sold. Please don't upload it, and don't post registration codes in the issues.
 
-`./make-zip TumbleBugsSetup.exe` packs this folder together with the installer into a zip
+`./make-zip TumbleBugsSetup.exe` packs this project together with the installer into a zip
 in `dist/`, for your own computers (needs `zip`).

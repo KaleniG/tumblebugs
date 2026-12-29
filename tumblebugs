@@ -35,8 +35,8 @@ Usage: tumblebugs [command]
   status             show what is installed where
   remove             delete the game, its progress and everything made here
 
-Without FILE, the installer is looked for next to this script, in the current
-folder and in your Downloads.
+Without FILE, the installer is looked for in the folder Game, next to this script, in the
+current folder and in your Downloads.
 USAGE
 }
 
@@ -68,7 +68,7 @@ find_setup() { # [PATH GIVEN BY THE USER]
     printf '%s\n' "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
     return
   fi
-  for f in "$here/$setup_name" "$PWD/$setup_name" "$HOME/Downloads/$setup_name"; do
+  for f in "$here/Game/$setup_name" "$here/$setup_name" "$PWD/Game/$setup_name" "$PWD/$setup_name" "$HOME/Downloads/$setup_name"; do
     if [ -f "$f" ]; then printf '%s\n' "$f"; return; fi
   done
   die "$setup_name not found. Run: $me install /path/to/$setup_name"

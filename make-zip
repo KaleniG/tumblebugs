@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
-# Packs this folder together with the game's installer into dist/, for playing on
-# another computer of yours: ./make-zip TumbleBugsSetup.exe
+# Packs this folder into "Tumblebugs.zip", with the original game, unpacked, in the folder
+# Game, for playing on another computer of yours:
+#   ./make-zip TumbleBugsSetup.exe [FOLDER FOR THE ZIP]
 set -euo pipefail
 
-setup="5ff4931182c8a3c44c417dd2846b0990f8acfe6cd4d96ad154cdb4e6d89cc1ae"
-
-[ "$#" -eq 1 ] || { echo "Usage: ./make-zip TumbleBugsSetup.exe" >&2; exit 2; }
-# Only the original installer, unchanged; nothing else ends up in there by accident.
-if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$setup" ]; then
-  echo "make-zip: $1 is not the game's original installer" >&2
-  exit 1
-fi
-
 here="$(cd "$(dirname "$0")" && pwd)"
+to="$here/dist"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-folder="$work/tumblebugs"
-mkdir -p "$folder/nix" "$here/dist"
-cp "$1" "$folder/TumbleBugsSetup.exe"
-chmod 644 "$folder/TumbleBugsSetup.exe"
+mkdir -p "$work/Game" "$work/nix"
+found=""
+
+for file in "$@"; do
+  if [ -d "$file" ]; then to="$(cd "$file" && pwd)"; continue; fi
+  # Only the original game, unchanged; nothing else ends up in there by accident.
+  case "$(sha256sum "$file" | cut -d' ' -f1)" in
+    5ff4931182c8a3c44c417dd2846b0990f8acfe6cd4d96ad154cdb4e6d89cc1ae) cp "$file" "$work/Game/TumbleBugsSetup.exe" ;;
+    *) echo "make-zip: $file is not the original game" >&2; exit 1 ;;
+  esac
+  found=yes
+done
+[ -n "$found" ] || { echo 'Usage: ./make-zip TumbleBugsSetup.exe [FOLDER]' >&2; exit 2; }
+chmod -R u+rwX,go+rX "$work/Game"
 
 cd "$here"
-cp README.md LICENSE tumblebugs icon.png package.nix flake.nix flake.lock make-zip "$folder/"
-cp nix/module.nix "$folder/nix/"
-rm -f dist/tumblebugs.zip
-(cd "$work" && zip -qr9 "$here/dist/tumblebugs.zip" tumblebugs)
-echo "dist/tumblebugs.zip"
+cp README.md LICENSE tumblebugs icon.png package.nix flake.nix flake.lock make-zip "$work/"
+cp nix/module.nix "$work/nix/"
+mkdir -p "$to"
+rm -f "$to/Tumblebugs.zip"
+(cd "$work" && zip -qr9 "$to/Tumblebugs.zip" .)
+echo "$to/Tumblebugs.zip"
