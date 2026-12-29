@@ -1,6 +1,6 @@
-<img src="icon.png" width="96" align="right" alt="">
+<p align="center"><img src="icon.png" width="128" alt=""></p>
 
-# Tumblebugs
+<h1 align="center">Tumblebugs</h1>
 
 *Tumblebugs* is a puzzle game by Wildfire Studios from 2005: colorful bugs are pushed
 along a path towards a hole in the ground, and you free them by launching others at them
